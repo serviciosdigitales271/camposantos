@@ -16,6 +16,7 @@ table{width:100%;border-collapse:collapse;font-size:.85rem}th,td{padding:7px 4px
 <label>Pestaña de la lista<select id="tb"></select></label><label>Buscar<input id="q" placeholder="nicho, osario, cremación…"></label><label>Producto o servicio<select id="it"></select></label>
 <label id="nil"><input type="checkbox" id="ni" style="width:auto"> Precio de necesidad inmediata</label>
 <label>Precio unitario (editable)<input type="number" id="pr" min="0" step="0.01"></label><label>Cantidad<input type="number" id="qt" value="1" min="1"></label></section>
+<section><button id="add" style="width:100%">➕ Agregar a la cotización</button><p><small>Elige otro producto o servicio y agrégalo; la cuota suma todo lo agregado.</small></p><div id="cart"></div></section>
 <section><label>Forma de pago<select id="fp"><option value="c">Contado</option><option value="f">Financiado</option></select></label>
 <label id="dl">Descuento %<input type="number" id="ds" value="0" min="0" max="100"></label>
 <div id="fin"><label>Entrada $<input type="number" id="en" value="0" min="0"></label>
@@ -30,37 +31,43 @@ function list(){const q=$('q').value.toLowerCase(),g={};D.forEach((d,i)=>{if(d.s
 const e=$('it');e.textContent='';for(const c in g){const o=document.createElement('optgroup');o.label=c;g[c].forEach(([i,d])=>o.append(new Option(d.n+' — '+$$(d.p),i)));e.append(o)}pick()}
 function pick(){x=D[$('it').value];$('nil').hidden=!(x&&x.pi);if(!x||!x.pi)$('ni').checked=false;$('pr').value=x?($('ni').checked?x.pi:x.p):'';
 $('ds').value=x&&x.ct?R((1-x.ct/x.p)*100):0;const p=$('ps'),v=p.value;p.textContent='';if(x&&x.m)for(const m in x.m)p.append(new Option(m+' meses',m));if(x&&x.m&&x.m[v])p.value=v;calc()}
-function calc(){const f=$('fp').value=='f',auto=s=='S';$('fin').hidden=!f&&!auto;$('fp').parentNode.hidden=auto;$('dl').hidden=f&&!auto;$('pl').hidden=true;$('man').hidden=auto;
-const out=$('out'),rows=[],wa=$('wa');out.textContent='';wa.hidden=true;
+let cart=[];
+const cur=()=>({x,s,u:V('pr'),q:V('qt'),d:Math.min(100,V('ds')),ni:$('ni').checked});
+const nm=i=>i.x.c+': '+i.x.n+(i.ni?' (necesidad inmediata)':'')+' × '+i.q;
+function drawCart(){const e=$('cart');e.textContent='';cart.forEach((i,k)=>{if(i.s!=s)return;const d=document.createElement('div');d.className='r';const t=document.createElement('span'),b=document.createElement('button');t.textContent=nm(i)+' — '+$$(R(i.u*i.q))+(i.d?' (desc. '+i.d+'%)':'');b.textContent='Quitar';b.style.flex='none';b.onclick=()=>{cart.splice(k,1);calc()};d.append(t,b);e.append(d)})}
+function calc(){const f=$('fp').value=='f',auto=s=='S';$('fin').hidden=!f&&!auto;$('fp').parentNode.hidden=auto;$('pl').hidden=true;$('man').hidden=auto;drawCart();
+const out=$('out'),rows=[],tbl=[],wa=$('wa');out.textContent='';wa.hidden=true;
 const fail=t=>{out.textContent=t};
-if(!x)return fail('No hay productos con esa búsqueda.');
-const u=V('pr'),q=V('qt'),sub=R(u*q);if(!sub)return fail('Ingresa precio y cantidad.');
+let it=cart.filter(i=>i.s==s);const saved=it.length>0;if(!saved){if(!x)return fail('No hay productos con esa búsqueda.');it=[cur()]}
+const sum=(a,g)=>R(a.reduce((t,i)=>t+g(i),0)),line=i=>i.u*i.q,sub=sum(it,line),base=sum(it,i=>line(i)*(1-i.d/100));
+if(!sub)return fail('Ingresa precio y cantidad.');
 const row=(a,b,c,big)=>rows.push([a,b,c,big]);
-row('1. Subtotal',$$(sub),$$(u)+' × '+q);
-let base=sub;const dp=f&&auto?0:Math.min(100,V('ds'));
-if(!(f&&auto)){const d=R(sub*dp/100);base=R(sub-d);row('2. Descuento',$$(d),$$(sub)+' × '+dp+'%');row('3. Precio con descuento',$$(base),$$(sub)+' − '+$$(d),!f)}
-let cuota,meses,total,plans='';const tbl=[];
-if(auto){const en=V('en');if(x.m){if(en>=sub)return fail('La entrada debe ser menor que el precio.');const saldo=R(sub-en);row('Entrada',$$(en),'Pago inicial');row('Saldo a financiar',$$(saldo),$$(sub)+' − '+$$(en));
-for(const n in x.m){const k=x.m[n]/x.p,tt=R(saldo*k),c=R(tt/n);tbl.push([n,k,tt,c,R(tt+en)]);plans+='\n'+n+' meses: *'+$$(c)+'* (total '+$$(R(tt+en))+')'}}}
-else if(f){const en=V('en');if(en>=base)return fail('La entrada debe ser menor que el precio.');const saldo=R(base-en);
+row('1. Subtotal',$$(sub),saved?it.length+' ítem(s) agregados':'Producto seleccionado');
+row('2. Descuento',$$(R(sub-base)),'Se aplica al contado'+(auto?'':' y antes de financiar'));
+row('3. Total contado',$$(base),$$(sub)+' − '+$$(R(sub-base)),!f&&!auto);
+let plans='',extra='';const en=V('en');
+if(auto){const fin=it.filter(i=>i.x.m),fs=sum(fin,line),no=R(sub-fs);
+if(fin.length){if(en>=fs)return fail('La entrada debe ser menor que el valor financiable ('+$$(fs)+').');const saldo=R(fs-en);
+if(no)row('Sin financiamiento en la lista',$$(no),'Se paga de contado');
+row('Entrada',$$(en),'Pago inicial');row('Saldo a financiar',$$(saldo),$$(fs)+' − '+$$(en));
+for(const n in fin[0].x.m){if(!fin.every(i=>i.x.m[n]))continue;const tt=R(fin.reduce((t,i)=>t+line(i)*i.x.m[n]/i.x.p,0)*saldo/fs),c=R(tt/n),tp=R(tt+en+no);tbl.push([n,tt/saldo,tt,c,tp]);plans+='\n'+n+' meses: *'+$$(c)+'* (total '+$$(tp)+')'}
+extra=(no?'\nPago de contado (sin financiamiento): '+$$(no):'')+'\nEntrada: '+$$(en)}}
+else if(f){if(en>=base)return fail('La entrada debe ser menor que el precio.');const saldo=R(base-en),k=V('fa'),m=Math.round(V('mm')),mult=$('ty').value=='t';
 row('Entrada',$$(en),'Pago inicial');row('Saldo a financiar',$$(saldo),$$(base)+' − '+$$(en));
-{const k=V('fa');meses=Math.round(V('mm'));if(!k||!meses)return fail('Ingresa el factor de financiamiento y el plazo.');
-if($('ty').value=='t'){total=R(saldo*k);cuota=R(total/meses);row('Total financiado',$$(total),$$(saldo)+' × '+k)}else{cuota=R(saldo*k);total=R(cuota*meses);row('Total financiado',$$(total),$$(cuota)+' × '+meses+' meses')}}
-row('Costo del financiamiento',$$(R(total-saldo)),$$(total)+' − '+$$(saldo));
-row('Cuota mensual ('+meses+' meses)',$$(cuota),$('ty').value=='t'?$$(total)+' ÷ '+meses:$$(saldo)+' × '+k0(),true);
-row('Total que paga el cliente',$$(R(total+en)),$$(total)+' + entrada '+$$(en))}
+if(!k||!m)return fail('Ingresa el factor de financiamiento y el plazo.');
+const c=mult?R(R(saldo*k)/m):R(saldo*k),tt=mult?R(saldo*k):R(c*m);
+row('Total financiado',$$(tt),mult?$$(saldo)+' × '+k:$$(c)+' × '+m);row('Costo del financiamiento',$$(R(tt-saldo)),$$(tt)+' − '+$$(saldo));
+row('Cuota mensual ('+m+' meses)',$$(c),mult?$$(tt)+' ÷ '+m:$$(saldo)+' × '+k,true);row('Total que paga el cliente',$$(R(tt+en)),$$(tt)+' + entrada '+$$(en));
+extra='\nEntrada: '+$$(en)+'\n'+m+' cuotas de *'+$$(c)+'*\nTotal: '+$$(R(tt+en))}
 rows.forEach(([a,b,c,big])=>{const d=document.createElement('div');d.className='r'+(big?' big':'');const l=document.createElement('span'),m=document.createElement('small'),v=document.createElement('b');l.textContent=a;m.textContent=c;l.append(m);v.textContent=b;d.append(l,v);out.append(d)});
-if(auto){const h=document.createElement('h3');h.textContent=tbl.length?'Todos los financiamientos (entrada '+$$(V('en'))+')':'Este producto no tiene financiamiento en la lista.';out.append(h);
-if(tbl.length){const w=document.createElement('div');w.style.overflowX='auto';w.innerHTML='<table><tr><th>Plazo<th>Cuota<th>Financiado<th>Total a pagar</tr>'+tbl.map(([n,k,tt,c,tp])=>'<tr><td>'+n+' m<small>× '+k.toFixed(4)+'</small><td><b>'+$$(c)+'</b><td>'+$$(tt)+'<td>'+$$(tp)+'</tr>').join('')+'</table>';out.append(w);
-const e=document.createElement('p');e.innerHTML='<small>Financiado = saldo × factor · Cuota = financiado ÷ meses · Total = financiado + entrada</small>';out.append(e)}}
+if(auto){const h=document.createElement('h3');h.textContent=tbl.length?'Todos los financiamientos':'Sin financiamiento en la lista.';out.append(h);
+if(tbl.length){const w=document.createElement('div');w.style.overflowX='auto';w.innerHTML='<table><tr><th>Plazo<th>Cuota<th>Financiado<th>Total a pagar</tr>'+tbl.map(([n,k,tt,c,tp])=>'<tr><td>'+n+' m<small>× '+k.toFixed(4)+'</small><td><b>'+$$(c)+'</b><td>'+$$(tt)+'<td>'+$$(tp)+'</tr>').join('')+'</table>';out.append(w)}}
 if(s=='J'){const n=document.createElement('p');n.textContent='Lista Jardines: no aplica descuentos; revisar si corresponde el 15% por construido.';out.append(n)}
-let t='*Cotización '+nom[s]+'*\n'+x.c+': '+x.n+($('ni').checked?' (necesidad inmediata)':'')+'\nCantidad: '+q+'\nPrecio: '+$$(sub);
-t+=auto?'\nContado: *'+$$(base)+'*'+(plans?'\nEntrada: '+$$(V('en'))+plans:''):f?'\nEntrada: '+$$(V('en'))+'\n'+meses+' cuotas de *'+$$(cuota)+'*\nTotal: '+$$(R(total+V('en'))):(dp?'\nDescuento: '+dp+'%':'')+'\n*Total contado: '+$$(base)+'*';
-wa.href='https://wa.me/593967287360?text='+encodeURIComponent(t+'\nAsesor: Ing. Eduardo Hurtado');wa.hidden=false}
-function k0(){return $('fa').value}
+wa.href='https://wa.me/593967287360?text='+encodeURIComponent('*Cotización '+nom[s]+'*\n'+it.map(i=>'• '+nm(i)+' — '+$$(R(line(i)))).join('\n')+'\nContado: *'+$$(base)+'*'+extra+plans+'\nAsesor: Ing. Eduardo Hurtado');wa.hidden=false}
 function tab(v){s=v;const tb=$('tb');tb.textContent='';tb.append(new Option('Todas',''));[...new Set(D.filter(d=>d.s==v).map(d=>d.t))].forEach(n=>tb.append(new Option(n,n)));document.querySelectorAll('#tabs button').forEach(b=>b.className=b.dataset.s==v?'on':'');$('q').value='';$('fa').value='';$('mm').value='';list()}
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.s));
-document.querySelector('main').addEventListener('input',e=>{const i=e.target.id;if(i=='ex')return;i=='q'||i=='tb'?list():i=='it'||i=='ni'?pick():calc()});tab('S');
+document.querySelector('main').addEventListener('input',e=>{const i=e.target.id;if(i=='ex')return;i=='q'||i=='tb'?list():i=='it'||i=='ni'?pick():calc()});$('add').onclick=()=>{if(x&&V('pr')&&V('qt')){cart.push(cur());$('qt').value=1;calc()}};
+tab('S');
 function ev(t){const k=t.replace(/,/g,'.').match(/\d*\.?\d+\.?|[-+*/()%]/g)||[];let i=0;
 const f=()=>{let c=k[i++],v;if(c=='-')return -f();if(c=='('){v=sum();i++}else v=parseFloat(c);while(k[i]=='%'){v/=100;i++}return v},
 mul=()=>{let v=f();while(k[i]=='*'||k[i]=='/'){const o=k[i++],w=f();v=o=='*'?v*w:v/w}return v},
